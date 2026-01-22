@@ -1,0 +1,781 @@
+// Ambaum Estates - Luxury Real Estate Database Schema
+// "Dutch Standards, Mediterranean Living"
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// PROPERTY MODELS
+// ============================================
+
+model Property {
+  id                String   @id @default(cuid())
+  reference         String   @unique // e.g., "AE-001"
+
+  // Basic Info (Multi-language)
+  title             String
+  titleNl           String?  // Dutch translation
+  titleDe           String?  // German translation
+  titleEs           String?  // Spanish translation
+  description       String   @db.Text
+  descriptionNl     String?  @db.Text
+  descriptionDe     String?  @db.Text
+  descriptionEs     String?  @db.Text
+
+  // Property Details
+  propertyType      PropertyType
+  status            PropertyStatus @default(DRAFT)
+  listingType       ListingType    // SALE, RENT, BOTH
+
+  // Pricing
+  price             Decimal  @db.Decimal(15, 2)
+  priceOnRequest    Boolean  @default(false)
+  rentalPrice       Decimal? @db.Decimal(15, 2)
+  rentalPeriod      RentalPeriod?
+  priceReduced      Boolean  @default(false)
+  previousPrice     Decimal? @db.Decimal(15, 2)
+
+  // Specifications
+  bedrooms          Int
+  bathrooms         Int
+  builtSize         Int      // m²
+  plotSize          Int?     // m²
+  terraceSize       Int?     // m²
+  floors            Int?
+  garageSpaces      Int?
+  yearBuilt         Int?
+  yearRenovated     Int?
+  energyRating      String?
+  orientation       Orientation?
+
+  // Location
+  address           String?
+  area              Area     @relation(fields: [areaId], references: [id])
+  areaId            String
+  urbanization      String?
+  latitude          Float?
+  longitude         Float?
+  hideExactLocation Boolean  @default(true)
+
+  // Media
+  images            Image[]
+  videos            Video[]
+  virtualTourUrl    String?
+  floorplans        Floorplan[]
+  brochures         Brochure[]
+
+  // Features
+  features          PropertyFeature[]
+  lifestyleTags     PropertyLifestyleTag[]
+
+  // SEO
+  slug              String   @unique
+  metaTitle         String?
+  metaDescription   String?
+
+  // Flags
+  featured          Boolean  @default(false)
+  exclusive         Boolean  @default(false)
+  newListing        Boolean  @default(false)
+  hotProperty       Boolean  @default(false)
+
+  // Commission & Source
+  commissionRate    Decimal? @db.Decimal(5, 2)
+  sourceAgency      String?  // Original agency if shared listing
+  mlsId             String?  // External MLS reference
+
+  // Relationships
+  agent             User?    @relation(fields: [agentId], references: [id])
+  agentId           String?
+  inquiries         Inquiry[]
+  viewings          Viewing[]
+  favorites         Favorite[]
+
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  publishedAt       DateTime?
+
+  @@index([status, listingType])
+  @@index([areaId])
+  @@index([price])
+  @@index([propertyType])
+  @@index([featured])
+  @@index([slug])
+}
+
+model Area {
+  id              String     @id @default(cuid())
+  name            String
+  nameNl          String?
+  nameDe          String?
+  nameEs          String?
+  slug            String     @unique
+  description     String?    @db.Text
+  descriptionNl   String?    @db.Text
+  descriptionDe   String?    @db.Text
+  descriptionEs   String?    @db.Text
+  shortDescription String?
+  region          Region     // COSTA_DEL_SOL, COSTA_BLANCA
+  parentArea      Area?      @relation("AreaHierarchy", fields: [parentId], references: [id])
+  parentId        String?
+  childAreas      Area[]     @relation("AreaHierarchy")
+  properties      Property[]
+  priceRangeFrom  Decimal?   @db.Decimal(15, 2)
+  priceRangeTo    Decimal?   @db.Decimal(15, 2)
+  latitude        Float?
+  longitude       Float?
+  coverImage      String?
+  galleryImages   String[]   @default([])
+  amenities       String[]   @default([])
+  highlights      String[]   @default([])
+  order           Int        @default(0)
+  isActive        Boolean    @default(true)
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([region])
+  @@index([slug])
+}
+
+model Image {
+  id          String    @id @default(cuid())
+  url         String
+  thumbnailUrl String?
+  blurDataUrl  String?   // For placeholder blur
+  alt         String?
+  caption     String?
+  order       Int       @default(0)
+  isPrimary   Boolean   @default(false)
+  width       Int?
+  height      Int?
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+
+  createdAt   DateTime  @default(now())
+
+  @@index([propertyId])
+}
+
+model Video {
+  id          String    @id @default(cuid())
+  url         String
+  provider    VideoProvider @default(YOUTUBE)
+  thumbnailUrl String?
+  title       String?
+  duration    Int?      // seconds
+  order       Int       @default(0)
+  isPrimary   Boolean   @default(false)
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+
+  createdAt   DateTime  @default(now())
+
+  @@index([propertyId])
+}
+
+model Floorplan {
+  id          String    @id @default(cuid())
+  url         String
+  thumbnailUrl String?
+  name        String?
+  floor       Int?
+  order       Int       @default(0)
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+
+  createdAt   DateTime  @default(now())
+
+  @@index([propertyId])
+}
+
+model Brochure {
+  id          String       @id @default(cuid())
+  url         String
+  filename    String
+  filesize    Int          // bytes
+  type        BrochureType // UNBRANDED, AMBAUM_BRANDED, EXTERNAL_BRANDED
+  language    String       @default("en")
+  isPublic    Boolean      @default(false) // Only UNBRANDED and AMBAUM_BRANDED can be public
+  property    Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+
+  createdAt   DateTime     @default(now())
+
+  @@index([propertyId])
+}
+
+model Feature {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  nameNl      String?
+  nameDe      String?
+  nameEs      String?
+  icon        String?   // Icon name from Lucide
+  category    FeatureCategory
+  properties  PropertyFeature[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model PropertyFeature {
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+  feature     Feature   @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  featureId   String
+  value       String?   // For features with values (e.g., "2 car garage")
+
+  @@id([propertyId, featureId])
+}
+
+model LifestyleTag {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  nameNl      String?
+  nameDe      String?
+  nameEs      String?
+  slug        String    @unique
+  description String?
+  icon        String?
+  color       String?   // Hex color for tag
+  properties  PropertyLifestyleTag[]
+
+  createdAt   DateTime  @default(now())
+}
+
+model PropertyLifestyleTag {
+  property      Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId    String
+  lifestyleTag  LifestyleTag @relation(fields: [lifestyleTagId], references: [id], onDelete: Cascade)
+  lifestyleTagId String
+
+  @@id([propertyId, lifestyleTagId])
+}
+
+// ============================================
+// USER & AUTH MODELS
+// ============================================
+
+model User {
+  id              String     @id @default(cuid())
+  email           String     @unique
+  emailVerified   DateTime?
+  password        String?    // Hashed with bcrypt
+  name            String
+  firstName       String?
+  lastName        String?
+  role            UserRole   @default(VIEWER)
+  phone           String?
+  whatsapp        String?
+  photo           String?
+  bio             String?    @db.Text
+  bioNl           String?    @db.Text
+  bioDe           String?    @db.Text
+  bioEs           String?    @db.Text
+  languages       String[]   @default(["en"])
+  title           String?    // Job title
+  properties      Property[]
+  inquiries       Inquiry[]  @relation("AgentInquiries")
+  createdInquiries Inquiry[] @relation("UserInquiries")
+  blogPosts       BlogPost[]
+  favorites       Favorite[]
+  savedSearches   SavedSearch[]
+  viewings        Viewing[]
+  isActive        Boolean    @default(true)
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([email])
+  @@index([role])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// INQUIRY & CRM MODELS
+// ============================================
+
+model Inquiry {
+  id            String        @id @default(cuid())
+  type          InquiryType   // GENERAL, VIEWING, VALUATION, RENTAL
+
+  // Contact Info
+  name          String
+  email         String
+  phone         String?
+  preferredContact PreferredContact @default(EMAIL)
+
+  // Details
+  message       String        @db.Text
+  budget        Decimal?      @db.Decimal(15, 2)
+  timeline      String?       // When looking to buy/rent
+
+  // Relationships
+  property      Property?     @relation(fields: [propertyId], references: [id])
+  propertyId    String?
+  agent         User?         @relation("AgentInquiries", fields: [agentId], references: [id])
+  agentId       String?
+  user          User?         @relation("UserInquiries", fields: [userId], references: [id])
+  userId        String?
+
+  // Status & Tracking
+  status        InquiryStatus @default(NEW)
+  priority      Priority      @default(MEDIUM)
+  source        String?       // Website, Portal, Referral
+  medium        String?       // organic, paid, direct
+  campaign      String?       // Marketing campaign
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+
+  // CRM Integration
+  crmId         String?       // Synced CRM ID
+  crmSyncedAt   DateTime?
+
+  // Notes & Follow-up
+  notes         InquiryNote[]
+  nextFollowUp  DateTime?
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([propertyId])
+  @@index([agentId])
+}
+
+model InquiryNote {
+  id          String    @id @default(cuid())
+  content     String    @db.Text
+  inquiry     Inquiry   @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  inquiryId   String
+  createdBy   String?   // User ID who created the note
+
+  createdAt   DateTime  @default(now())
+
+  @@index([inquiryId])
+}
+
+model Viewing {
+  id            String        @id @default(cuid())
+  property      Property      @relation(fields: [propertyId], references: [id])
+  propertyId    String
+  user          User?         @relation(fields: [userId], references: [id])
+  userId        String?
+
+  // Contact Info (for non-logged-in users)
+  contactName   String?
+  contactEmail  String?
+  contactPhone  String?
+
+  // Scheduling
+  requestedDate DateTime
+  confirmedDate DateTime?
+  duration      Int           @default(60) // minutes
+  status        ViewingStatus @default(REQUESTED)
+
+  // Notes
+  notes         String?       @db.Text
+  feedback      String?       @db.Text
+  rating        Int?          // 1-5 stars
+
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([propertyId])
+  @@index([status])
+  @@index([requestedDate])
+}
+
+// ============================================
+// CONTENT MODELS
+// ============================================
+
+model BlogPost {
+  id              String     @id @default(cuid())
+  title           String
+  titleNl         String?
+  titleDe         String?
+  titleEs         String?
+  slug            String     @unique
+  excerpt         String?
+  excerptNl       String?
+  excerptDe       String?
+  excerptEs       String?
+  content         String     @db.Text
+  contentNl       String?    @db.Text
+  contentDe       String?    @db.Text
+  contentEs       String?    @db.Text
+  coverImage      String?
+  author          User       @relation(fields: [authorId], references: [id])
+  authorId        String
+  category        BlogCategory
+  tags            String[]   @default([])
+  readingTime     Int?       // minutes
+  status          ContentStatus @default(DRAFT)
+  publishedAt     DateTime?
+  metaTitle       String?
+  metaDescription String?
+
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@index([slug])
+  @@index([category])
+  @@index([status])
+}
+
+model Testimonial {
+  id            String    @id @default(cuid())
+  name          String
+  location      String?
+  nationality   String?   // Country code for flag display
+  quote         String    @db.Text
+  quoteNl       String?   @db.Text
+  quoteDe       String?   @db.Text
+  quoteEs       String?   @db.Text
+  photo         String?
+  propertyType  String?   // What they bought
+  purchaseYear  Int?
+  rating        Int       @default(5)
+  isActive      Boolean   @default(true)
+  order         Int       @default(0)
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model FAQ {
+  id            String    @id @default(cuid())
+  question      String
+  questionNl    String?
+  questionDe    String?
+  questionEs    String?
+  answer        String    @db.Text
+  answerNl      String?   @db.Text
+  answerDe      String?   @db.Text
+  answerEs      String?   @db.Text
+  category      String
+  order         Int       @default(0)
+  isActive      Boolean   @default(true)
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([category])
+}
+
+model Newsletter {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  language      String    @default("en")
+  interests     String[]  @default([])
+  source        String?   // Where they signed up
+  isActive      Boolean   @default(true)
+  confirmedAt   DateTime?
+  unsubscribedAt DateTime?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([email])
+}
+
+// ============================================
+// USER FEATURES
+// ============================================
+
+model Favorite {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  property    Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  propertyId  String
+  notes       String?
+
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, propertyId])
+  @@index([userId])
+}
+
+model SavedSearch {
+  id            String    @id @default(cuid())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  name          String
+  filters       Json      // Saved search criteria
+  alertEnabled  Boolean   @default(false)
+  alertFrequency AlertFrequency @default(DAILY)
+  lastAlertAt   DateTime?
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+// ============================================
+// INTEGRATION & WEBHOOK MODELS
+// ============================================
+
+model Webhook {
+  id            String    @id @default(cuid())
+  name          String
+  url           String
+  secret        String    // For HMAC signature
+  events        String[]  // Events to trigger on
+  isActive      Boolean   @default(true)
+  lastTriggered DateTime?
+  failureCount  Int       @default(0)
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model WebhookLog {
+  id            String    @id @default(cuid())
+  webhookId     String
+  event         String
+  payload       Json
+  response      String?   @db.Text
+  statusCode    Int?
+  success       Boolean
+  duration      Int?      // milliseconds
+
+  createdAt     DateTime  @default(now())
+
+  @@index([webhookId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id            String    @id @default(cuid())
+  userId        String?
+  action        String
+  entityType    String
+  entityId      String?
+  oldValues     Json?
+  newValues     Json?
+  ipAddress     String?
+  userAgent     String?
+
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model Setting {
+  id            String    @id @default(cuid())
+  key           String    @unique
+  value         Json
+  description   String?
+  category      String    @default("general")
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum PropertyType {
+  VILLA
+  APARTMENT
+  PENTHOUSE
+  TOWNHOUSE
+  DUPLEX
+  PLOT
+  COMMERCIAL
+  FINCA
+  CORTIJO
+  BUNGALOW
+}
+
+enum PropertyStatus {
+  DRAFT
+  ACTIVE
+  UNDER_OFFER
+  RESERVED
+  SOLD
+  RENTED
+  OFF_MARKET
+  ARCHIVED
+}
+
+enum ListingType {
+  SALE
+  RENT
+  BOTH
+}
+
+enum RentalPeriod {
+  NIGHT
+  WEEK
+  MONTH
+  YEAR
+}
+
+enum Region {
+  COSTA_DEL_SOL
+  COSTA_BLANCA
+}
+
+enum Orientation {
+  NORTH
+  SOUTH
+  EAST
+  WEST
+  NORTHEAST
+  NORTHWEST
+  SOUTHEAST
+  SOUTHWEST
+}
+
+enum VideoProvider {
+  YOUTUBE
+  VIMEO
+  MATTERPORT
+  CLOUDINARY
+  SELF_HOSTED
+}
+
+enum BrochureType {
+  UNBRANDED
+  AMBAUM_BRANDED
+  EXTERNAL_BRANDED
+}
+
+enum FeatureCategory {
+  INTERIOR
+  EXTERIOR
+  VIEWS
+  SECURITY
+  CLIMATE
+  KITCHEN
+  BATHROOM
+  PARKING
+  POOL
+  GARDEN
+  SPORTS
+  TECH
+  ACCESSIBILITY
+  UTILITIES
+}
+
+enum UserRole {
+  ADMIN
+  AGENT
+  VIEWER
+  GUEST
+}
+
+enum InquiryStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  VIEWING_SCHEDULED
+  NEGOTIATING
+  OFFER_MADE
+  CLOSED_WON
+  CLOSED_LOST
+  ON_HOLD
+}
+
+enum InquiryType {
+  GENERAL
+  VIEWING
+  VALUATION
+  RENTAL
+  INVESTMENT
+  CALLBACK
+}
+
+enum PreferredContact {
+  EMAIL
+  PHONE
+  WHATSAPP
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ViewingStatus {
+  REQUESTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum BlogCategory {
+  MARKET_REPORTS
+  LIFESTYLE
+  AREA_GUIDES
+  BUYING_TIPS
+  SELLING_TIPS
+  INVESTMENT
+  LEGAL
+  INTERIOR_DESIGN
+  NEWS
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum AlertFrequency {
+  INSTANT
+  DAILY
+  WEEKLY
+}
